@@ -10,10 +10,11 @@ Save named identities such as `work` and `personal`, inspect them, edit them, an
 - List saved identities and the currently active global Git identity
 - Add, show, edit, and delete identities
 - Switch the global Git identity with a single command
+- Switch the identity for the current repository only with `use --local`
 - Confirmation prompt before deletion
 - Cross-platform configuration storage
 
-> `git-user` changes Git’s **global** configuration only. A repository-specific Git configuration can override the global identity. [web:6][web:11]
+> By default `git-user` changes Git’s **global** configuration. Use `use --local` to write the identity into the current repository instead, which overrides the global identity there. [web:6][web:11]
 
 ## Requirements
 
@@ -138,7 +139,7 @@ Email: iskander@mycompany.com
 ### Use an identity
 
 ```bash
-git-user use <alias>
+git-user use <alias> [--local]
 ```
 
 Example:
@@ -150,7 +151,7 @@ git-user use personal
 This updates the active global Git identity:
 
 ```text
-Now using 'personal': Iskander Vane <iskander@ivane.dev>
+Now using 'personal' (global): Iskander Vane <iskander@ivane.dev>
 ```
 
 You can confirm the values directly through Git:
@@ -158,6 +159,32 @@ You can confirm the values directly through Git:
 ```bash
 git config --global user.name
 git config --global user.email
+```
+
+#### Only for the current repository
+
+Pass `--local` (or `-l`) to write the identity into the current repository’s `.git/config` and leave the global configuration untouched:
+
+```bash
+cd ~/projects/company-service
+git-user use work --local
+```
+
+```text
+Now using 'work' (local): Iskander Vane <iskander@mycompany.com>
+```
+
+This is equivalent to running:
+
+```bash
+git config --local user.name "Iskander Vane"
+git config --local user.email "iskander@mycompany.com"
+```
+
+The local identity wins over the global one in that repository. If you run `--local` outside a Git repository, the command fails without changing anything:
+
+```text
+Error: Not inside a Git repository. Run without --local to set the global identity.
 ```
 
 ### Edit an identity
@@ -240,7 +267,7 @@ Git supports multiple configuration scopes:
 | Global | Your user account | Middle |
 | Local | The current repository | Highest |
 
-This tool currently manages only the **global** scope. A local `user.name` or `user.email` configured in `.git/config` wins over the global values. [web:6][web:11]
+This tool manages the **global** scope by default and the **local** scope with `git-user use <alias> --local`. A local `user.name` or `user.email` configured in `.git/config` wins over the global values. [web:6][web:11]
 
 To inspect the effective identity in a repository, run:
 
@@ -295,7 +322,7 @@ target/release/git-user.exe
 
 ## Roadmap
 
-- [ ] `use --local <alias>` to set the identity for the current repository only
+- [x] `use --local <alias>` to set the identity for the current repository only
 - [ ] Detect and display the effective repository identity
 - [ ] Import existing Git identities
 - [ ] Shell completions for Bash, Zsh, Fish, and PowerShell

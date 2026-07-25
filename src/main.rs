@@ -1,4 +1,4 @@
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
@@ -38,19 +38,19 @@ enum Commands {
     List,
 
     /// Show one saved identity
-    Show {
-        alias: String,
-    },
+    Show { alias: String },
 
-    /// Apply an identity as the global Git user.name and user.email
+    /// Apply an identity as the Git user.name and user.email
     Use {
         alias: String,
+
+        /// Apply to the current repository only instead of globally
+        #[arg(short, long)]
+        local: bool,
     },
 
     /// Interactively change an identity
-    Edit {
-        alias: String,
-    },
+    Edit { alias: String },
 
     /// Delete a saved identity
     Delete {
@@ -86,28 +86,50 @@ fn load_store() -> Result<Store> {
         return Ok(Store::default());
     }
 
-    let content = fs::read_to_string(&path)
-        .with_context(|| format!("Could not read {}", path.display()))?;
+    let content =
+        fs::read_to_string(&path).with_context(|| format!("Could not read {}", path.display()))?;
 
-    serde_json::from_str(&content)
-        .with_context(|| format!("Invalid JSON in {}", path.display()))
+    serde_json::from_str(&content).with_context(|| format!("Invalid JSON in {}", path.display()))
 }
 
 fn save_store(store: &Store) -> Result<()> {
     let path = config_path()?;
-    let parent = path.parent().context("Config path has no parent directory")?;
+    let parent = path
+        .parent()
+        .context("Config path has no parent directory")?;
 
-    fs::create_dir_all(parent)
-        .with_context(|| format!("Could not create {}", parent.display()))?;
+    fs::create_dir_all(parent).with_context(|| format!("Could not create {}", parent.display()))?;
 
     let json = serde_json::to_string_pretty(store)?;
     fs::write(&path, format!("{json}\n"))
         .with_context(|| format!("Could not write {}", path.display()))
 }
 
-fn git_config_get(key: &str) -> Option<String> {
+#[derive(Debug, Clone, Copy)]
+enum Scope {
+    Global,
+    Local,
+}
+
+impl Scope {
+    fn flag(self) -> &'static str {
+        match self {
+            Scope::Global => "--global",
+            Scope::Local => "--local",
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Scope::Global => "global",
+            Scope::Local => "local",
+        }
+    }
+}
+
+fn git_config_get(scope: Scope, key: &str) -> Option<String> {
     let output = Command::new("git")
-        .args(["config", "--global", "--get", key])
+        .args(["config", scope.flag(), "--get", key])
         .output()
         .ok()?;
 
@@ -121,14 +143,28 @@ fn git_config_get(key: &str) -> Option<String> {
     (!value.is_empty()).then_some(value)
 }
 
-fn git_config_set(key: &str, value: &str) -> Result<()> {
+fn git_config_set(scope: Scope, key: &str, value: &str) -> Result<()> {
     let status = Command::new("git")
-        .args(["config", "--global", key, value])
+        .args(["config", scope.flag(), key, value])
         .status()
         .with_context(|| "Could not start Git. Is it installed and available in PATH?")?;
 
     if !status.success() {
         bail!("Git could not set {key}");
+    }
+
+    Ok(())
+}
+
+/// Fail early with a clear message instead of letting `git config --local` complain.
+fn ensure_inside_repository() -> Result<()> {
+    let output = Command::new("git")
+        .args(["rev-parse", "--git-dir"])
+        .output()
+        .with_context(|| "Could not start Git. Is it installed and available in PATH?")?;
+
+    if !output.status.success() {
+        bail!("Not inside a Git repository. Run without --local to set the global identity.");
     }
 
     Ok(())
@@ -155,14 +191,18 @@ fn main() -> Result<()> {
 
     match cli.command {
         Commands::Add { alias, name, email } => {
-            store.identities.insert(alias.clone(), Identity { name, email });
+            store
+                .identities
+                .insert(alias.clone(), Identity { name, email });
             save_store(&store)?;
             println!("Saved identity '{alias}'.");
         }
 
         Commands::List => {
-            let active_name = git_config_get("user.name").unwrap_or_else(|| "<not set>".into());
-            let active_email = git_config_get("user.email").unwrap_or_else(|| "<not set>".into());
+            let active_name =
+                git_config_get(Scope::Global, "user.name").unwrap_or_else(|| "<not set>".into());
+            let active_email =
+                git_config_get(Scope::Global, "user.email").unwrap_or_else(|| "<not set>".into());
 
             println!("Active global Git identity:");
             println!("  {active_name} <{active_email}>");
@@ -188,18 +228,26 @@ fn main() -> Result<()> {
             println!("Email: {}", identity.email);
         }
 
-        Commands::Use { alias } => {
+        Commands::Use { alias, local } => {
             let identity = store
                 .identities
                 .get(&alias)
                 .with_context(|| format!("Unknown identity '{alias}'"))?;
 
-            git_config_set("user.name", &identity.name)?;
-            git_config_set("user.email", &identity.email)?;
+            let scope = if local { Scope::Local } else { Scope::Global };
+
+            if local {
+                ensure_inside_repository()?;
+            }
+
+            git_config_set(scope, "user.name", &identity.name)?;
+            git_config_set(scope, "user.email", &identity.email)?;
 
             println!(
-                "Now using '{alias}': {} <{}>",
-                identity.name, identity.email
+                "Now using '{alias}' ({}): {} <{}>",
+                scope.label(),
+                identity.name,
+                identity.email
             );
         }
 
