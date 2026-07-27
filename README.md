@@ -244,12 +244,12 @@ The file has this format:
 {
   "identities": {
     "work": {
-      "name": "Sascha Laabs",
-      "email": "sascha@company.de"
+      "name": "Iskander Vane",
+      "email": "iskander@company.com"
     },
     "personal": {
-      "name": "Sascha Laabs",
-      "email": "me@example.com"
+      "name": "Iskander Vane",
+      "email": "iskander@ivane.dev"
     }
   }
 }
